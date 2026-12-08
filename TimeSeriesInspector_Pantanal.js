@@ -637,16 +637,13 @@ var greenS2 = function(image){
 
 //get the *the clouded imagery from the list, 'cloudness' was defined at the beginning
   var image0_rain =ee.Image(imagery_list_rain.get(cloudness));
-  var name0_rain_1 =ee.String(image0_rain.id());
-  var strlength_rain=name0_rain_1.length()
-  var name0_rain = name0_rain_1.slice(6,strlength_rain);
-  var id0_rain=name0_rain.getInfo(1);
+  // [CORRIGIDO] Bloco legado removido: name0_rain.getInfo(1) passava o número 1 como callback,
+  // gerando '[object Promise]' no rótulo e 'Error: b.callback is not a function' no console.
+  // Além disso, id0_rain e id0_dry pertenciam a collection_rain/collection_dry e não às imagens
+  // realmente exibidas em map1/map2 (collection1/collection2). Os rótulos corretos agora são
+  // obtidos diretamente de collection1.first() e collection2.first() via .evaluate().
   
   var image0_dry =ee.Image(imagery_list_dry.get(cloudness));
-  var name0_dry_1 =ee.String(image0_dry.id());
-  var strlength_dry=name0_dry_1.length()
-  var name0_dry = name0_dry_1.slice(6,strlength_dry);
-  var id0_dry=name0_dry.getInfo();
     
 //Take the least clouded 5 imagery and sort them based on the observation time    
   var image5_rain = collection_rain.limit(2).sort('SENSING_TIME',true);
@@ -704,13 +701,29 @@ var mndwi2Vis = {min: -1, max: 1, palette: ['red', 'white', 'blue']};
 // var mndwi2Vis = {min: -1, max: 1, gamma: 1};
 
 // Calculando o MNDWI2 para as imagens a serem exibidas
-var imagemPeriodo2 = collection1.first().normalizedDifference(['green', 'SWIR2']).rename('MNDWI2');
-print('IMAGEM DO PRIMEIRO PERÍODO', collection1.first());
-var imagemPeriodo3 = collection2.first().normalizedDifference(['green', 'SWIR2']).rename('MNDWI2');
-print('IMAGEM DO SEGUNDO PERÍODO', collection2.first());
+var imgPeriodo1 = ee.Image(collection1.first());
+var imgPeriodo2 = ee.Image(collection2.first());
+
+var imagemPeriodo2 = imgPeriodo1.normalizedDifference(['green', 'SWIR2']).rename('MNDWI2');
+print('IMAGEM DO PRIMEIRO PERÍODO', imgPeriodo1);
+var imagemPeriodo3 = imgPeriodo2.normalizedDifference(['green', 'SWIR2']).rename('MNDWI2');
+print('IMAGEM DO SEGUNDO PERÍODO', imgPeriodo2);
 // Adicionando as camadas MNDWI2 aos mapas (ALTERADO)
 map1.addLayer(imagemPeriodo2, mndwi2Vis, 'MNDWI2 Período 2 (1985-1990)');
 map2.addLayer(imagemPeriodo3, mndwi2Vis, 'MNDWI2 Período 3 (2010-2015)');
+
+// Rótulos com o ID real das imagens exibidas em map1 e map2 (adicionados uma única vez via evaluate)
+var labelMap1 = ui.Label('Carregando...', {position: 'bottom-center'});
+map1.add(labelMap1);
+imgPeriodo1.id().evaluate(function(id, error) {
+  labelMap1.setValue(error || !id ? 'Sem imagem' : String(id).replace(/^([0-9]+_)+/, ''));
+});
+
+var labelMap2 = ui.Label('Carregando...', {position: 'bottom-center'});
+map2.add(labelMap2);
+imgPeriodo2.id().evaluate(function(id, error) {
+  labelMap2.setValue(error || !id ? 'Sem imagem' : String(id).replace(/^([0-9]+_)+/, ''));
+});
 
 //// Chart setup
 // Generates a new time series chart of NDVI for the given coordinates.
@@ -942,15 +955,13 @@ var bsiChart = ui.Chart.image.series(collection_bsi, point, ee.Reducer.mean(), k
     // mapPanel.widgets().set(6, brightChart);
     // mapPanel.widgets().set(7, greenChart);
     
-    map1.setCenter(point.coordinates().get(0).getInfo(),point.coordinates().get(1).getInfo(), 14);
+    map1.setCenter(coords.lon, coords.lat, 14);
     //map1.addLayer(collection_rain, vis2, 'collection_rain');
-    map1.addLayer(point, {color:'FF0000'}, 'point');
-    map1.add(ui.Label(id0_rain, {position:'bottom-center'}));
+    map1.layers().set(1, ui.Map.Layer(point, {color: 'FF0000'}, 'point'));
   
-    map2.setCenter(point.coordinates().get(0).getInfo(),point.coordinates().get(1).getInfo(), 14);
+    map2.setCenter(coords.lon, coords.lat, 14);
     //map2.addLayer(image0_dry, vis2, 'image0_dry');
-    map2.addLayer(point, {color:'FF0000'}, 'point');
-    map2.add(ui.Label(id0_dry, {position:'bottom-center'}));
+    map2.layers().set(1, ui.Map.Layer(point, {color: 'FF0000'}, 'point'));
 };
 
 // Register a callback on the default map to be invoked when the map is clicked.
