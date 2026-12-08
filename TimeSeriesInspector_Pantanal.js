@@ -83,29 +83,36 @@ Map.addLayer(pontos_nao_mudou, {color: 'orange'}, 'Não Mudou', false);
           2. Adição de camada raster reclassificada de validação do LandTrendr ('ltgee_pantanal_validacao_corrigida')
              e sobreposição vetorial do limite do bioma Pantanal.
           3. Reconfiguração da localização inicial do mapa para coordenadas centrais no Pantanal (-56.2296, -18.0500).
-          4. Extensão do período de análise temporal das coleções Landsat (L4, L5, L7 e L8) e Sentinel-2 para 1985-2024.
-          5. Implementação das rotinas de cálculo do índice hídrico MNDWI2 (Xu, 2006 adaptado com bandas Green e SWIR2)
-             para coleções Landsat 8 (SR_B3 e SR_B7), Landsat 4/5/7 (B2 e B7) e Sentinel-2 TOA (B3 e B12).
-          6. Customização dos painéis cartográficos comparativos para renderizar o MNDWI2 com rampa de cores temática
-             (azul = água, branco = úmido, vermelho = seco) para períodos de contraste histórico (1985-1999 vs 2010-2020).
-          7. Incorporação do gráfico de perfil temporal do MNDWI2 ('mndwi2Chart') no painel interativo de inspeção.
+          4. Extensão do período de análise temporal das coleções Landsat (L5, L7, L8 e L9) e Sentinel-2 para 1984-2024
+             (alinhado ao mapeamento LandTrendr, contemplando a janela de estiagem de 2024).
+          5. Aplicação dos fatores de escala (0.0000275) e deslocamento radiométrico (-0.2) da Landsat Collection 2
+             em todas as coleções Landsat (gráficos e painéis cartográficos), garantindo consistência com o LandTrendrCustom.js.
+          6. Inclusão da coleção Landsat 9 (LANDSAT/LC09/C02/T1_L2) nos gráficos temporais e nos mapas comparativos.
+          7. Implementação das rotinas de cálculo do índice hídrico MNDWI2 (Xu, 2006 adaptado com bandas Green e SWIR2)
+             para coleções Landsat 8/9 (SR_B3 e SR_B7), Landsat 4/5/7 (B2 e B7) e Sentinel-2 TOA (B3 e B12).
+          8. Customização dos painéis cartográficos comparativos para renderizar o MNDWI2 escalado com rampa de cores temática
+             (azul = água, branco = úmido, vermelho = seco) para períodos de contraste histórico (estiagem 1985 vs 2024),
+             com rótulos reais das cenas exibidas obtidos via .evaluate().
+          9. Incorporação do gráfico de perfil temporal do MNDWI2 ('mndwi2Chart', faixa [-1, 1]) no painel interativo de inspeção.
 */
 
 ////Parameters definition 
 //pick up an initial location
   var locat = ee.Geometry.Point(-56.229634530587695, -18.050042610626893); //point we have discussed
 
-//Select the imgery during which period for plotting NDVI time series (first to my right)
-  var start='1985-01-1';
-  var end='2024-01-31';
+//Select the imgery during which period for plotting NDVI/MNDWI2 time series (first to my right)
+//Alinhado ao período do mapeamento LandTrendr (1984-2024, incluindo a estiagem de 2024)
+  var start='1984-01-01';
+  var end='2024-12-31';
 //Select rain season imagery for the second window
-  var start1='1985-01-01';
+  var start1='1984-01-01';
   var end1='1999-12-31'; 
 //Select dry season imagery for the third window
   var start2='2010-01-01';
-  var end2='2020-12-31';
+  var end2='2024-12-31';
 
-//Defined the months for plotting NDVI time series 4:April, 11:November
+//Defined the months for plotting NDVI/MNDWI2 time series (1:Jan, 12:Dec)
+//Para restringir apenas à janela de estiagem do LandTrendr (maio-setembro), altere para 5 e 9
   var startmonth= ee.Number(1);
   var endmonth=  ee.Number(12);
 
@@ -119,8 +126,17 @@ Map.addLayer(pontos_nao_mudou, {color: 'orange'}, 'Não Mudou', false);
 //1 indicates the second least clouded imagery; 2 indicates the third least clouded imagery, etc.
   var cloudness=ee.Number(0);
 
-////Cloud masking and caculate NDVI
-//cloud mask for L8, check https://landsat.usgs.gov/landsat-surface-reflectance-quality-assessment
+////Radiometric scaling (Landsat Collection 2 Level-2 SR)
+// Aplica fator multiplicativo (0.0000275) e deslocamento aditivo (-0.2) oficiais da USGS Collection 2.
+// Limita valores negativos espúrios de reflectância a 0 (compatível com scaleLTdata/toUint16 do LandTrendrCustom.js)
+// e preserva todas as propriedades da imagem (system:time_start, system:index, CLOUD_COVER) via addBands(..., true).
+  var applyScaleFactorsLandsat = function(image) {
+    var opticalBands = image.select('SR_B.').multiply(0.0000275).add(-0.2).max(0);
+    return image.addBands(opticalBands, null, true);
+  };
+
+////Cloud masking and caculate NDVI/MNDWI2
+//cloud mask for L8 and L9 (OLI / OLI-2), check https://landsat.usgs.gov/landsat-surface-reflectance-quality-assessment
   var cloudMaskL8 = function(image) {
   var qa = image.select('QA_PIXEL');
   var cloud = qa.bitwiseAnd(1 << 5)              
@@ -129,7 +145,8 @@ Map.addLayer(pontos_nao_mudou, {color: 'orange'}, 'Não Mudou', false);
                 .or(qa.bitwiseAnd(1 << 3))  
                 .or(qa.bitwiseAnd(1 << 8).and(qa.bitwiseAnd(1 << 9)));   
  // var mask2 = image.mask().reduce(ee.Reducer.min());
-  return image.select(['SR_B2','SR_B3','SR_B4','SR_B5','SR_B6','SR_B7'],['blue', 'green', 'red', 'nir', 'swir1', 'swir2'])
+  return applyScaleFactorsLandsat(image)
+      .select(['SR_B2','SR_B3','SR_B4','SR_B5','SR_B6','SR_B7'],['blue', 'green', 'red', 'nir', 'swir1', 'swir2'])
       .updateMask(cloud.not())//.updateMask(mask2)
 };
 //Calculate NDVI
@@ -156,7 +173,7 @@ var bsiL8=function(image){
 };
  var wetnessL8 = function(image){
   var wet= image.expression(
-        '((BLUE * 0.0315) + (GREEN * 0.2021) + (RED * 0.3102) + (NIR * 0.1594) + (SWIR1 * -0.6806) + (SWIR2 * -0.6109))', {
+        '10000 * ((BLUE * 0.0315) + (GREEN * 0.2021) + (RED * 0.3102) + (NIR * 0.1594) + (SWIR1 * -0.6806) + (SWIR2 * -0.6109))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -168,7 +185,7 @@ var bsiL8=function(image){
 };
 var brightnessL8 = function(image){
   var bright= image.expression(
-    '(BLUE * 0.2043) + (GREEN * 0.4158) + (RED * 0.5524) + (NIR * 0.5741) + (SWIR1 * 0.3124) + (SWIR2 * 0.2303)', {
+    '10000 * ((BLUE * 0.2043) + (GREEN * 0.4158) + (RED * 0.5524) + (NIR * 0.5741) + (SWIR1 * 0.3124) + (SWIR2 * 0.2303))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -180,7 +197,7 @@ var brightnessL8 = function(image){
 };     
 var greenessL8 = function(image){
   var green= image.expression(
-    '(BLUE * -0.1603) + (GREEN * -0.2819) + (RED * -0.4934) + (NIR * 0.7940) + (SWIR1 * -0.0002) + (SWIR2 * -0.1446)', {
+    '10000 * ((BLUE * -0.1603) + (GREEN * -0.2819) + (RED * -0.4934) + (NIR * 0.7940) + (SWIR1 * -0.0002) + (SWIR2 * -0.1446))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -238,6 +255,97 @@ var greenessL8 = function(image){
     .map(greenessL8)
     .select('L8_SR_greeness');  
 
+////Landsat 9 (OLI-2) - mesma estrutura de bandas e QA_PIXEL do Landsat 8
+  var addNDVI_L9 = function(image){
+    var ndvi = image.normalizedDifference(['nir','red']).rename('L9_SR_NDVI');
+    return image.addBands(ndvi);
+  };
+  var addMNDWI2_L9 = function(image){
+    var mndwi2 = image.normalizedDifference(['green','swir2']).rename('L9_SR_MNDWI2');
+    return image.addBands(mndwi2);
+  };
+  var bsiL9 = function(image){
+    var bsi = image.select('swir2').add(image.select('red'))
+          .subtract(image.select('nir')).subtract(image.select('blue'))
+          .divide(image.select('swir2').add(image.select('red'))
+          .add(image.select('nir')).add(image.select('blue')))
+          .rename('L9_SR_bsi');
+    return image.addBands(bsi);
+  };
+  var wetnessL9 = function(image){
+    var wet = image.expression(
+          '10000 * ((BLUE * 0.0315) + (GREEN * 0.2021) + (RED * 0.3102) + (NIR * 0.1594) + (SWIR1 * -0.6806) + (SWIR2 * -0.6109))', {
+            'SWIR2': image.select('swir2'),
+            'SWIR1': image.select('swir1'),
+            'NIR': image.select('nir'),
+            'RED': image.select('red'),
+            'GREEN': image.select('green'),
+            'BLUE': image.select('blue')
+        }).rename('L9_SR_wetness');
+    return image.addBands(wet);
+  };
+  var brightnessL9 = function(image){
+    var bright = image.expression(
+          '10000 * ((BLUE * 0.2043) + (GREEN * 0.4158) + (RED * 0.5524) + (NIR * 0.5741) + (SWIR1 * 0.3124) + (SWIR2 * 0.2303))', {
+            'SWIR2': image.select('swir2'),
+            'SWIR1': image.select('swir1'),
+            'NIR': image.select('nir'),
+            'RED': image.select('red'),
+            'GREEN': image.select('green'),
+            'BLUE': image.select('blue')
+        }).rename('L9_SR_brightness');
+    return image.addBands(bright);
+  };
+  var greenessL9 = function(image){
+    var green = image.expression(
+          '10000 * ((BLUE * -0.1603) + (GREEN * -0.2819) + (RED * -0.4934) + (NIR * 0.7940) + (SWIR1 * -0.0002) + (SWIR2 * -0.1446))', {
+            'SWIR2': image.select('swir2'),
+            'SWIR1': image.select('swir1'),
+            'NIR': image.select('nir'),
+            'RED': image.select('red'),
+            'GREEN': image.select('green'),
+            'BLUE': image.select('blue')
+        }).rename('L9_SR_greeness');
+    return image.addBands(green);
+  };
+
+  var collectionL9_ndvi = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(addNDVI_L9)
+    .select('L9_SR_NDVI');
+  var collectionL9_mndwi2 = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(addMNDWI2_L9)
+    .select('L9_SR_MNDWI2');
+  var collectionL9_bsi = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(bsiL9)
+    .select('L9_SR_bsi');
+  var collectionL9_wet = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(wetnessL9)
+    .select('L9_SR_wetness');
+  var collectionL9_bright = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(brightnessL9)
+    .select('L9_SR_brightness');
+  var collectionL9_green = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
+    .map(cloudMaskL8)
+    .map(greenessL9)
+    .select('L9_SR_greeness');
+
 //cloud mask for L4-7
   var cloudMaskL457 = function(image) {
   var qa = image.select('QA_PIXEL');
@@ -248,7 +356,8 @@ var greenessL8 = function(image){
 
 // Remove edge pixels that don't occur in all bands
  //var mask2 = image.mask().reduce(ee.Reducer.min());
-  return image.select(['SR_B1', 'SR_B2', 'SR_B3', 'SR_B4', 'SR_B5', 'SR_B7'], // change band names
+  return applyScaleFactorsLandsat(image)
+    .select(['SR_B1', 'SR_B2', 'SR_B3', 'SR_B4', 'SR_B5', 'SR_B7'], // change band names
     ['blue', 'green', 'red', 'nir', 'swir1', 'swir2'])
   .updateMask(cloud.not())//.updateMask(mask2)
 };
@@ -277,7 +386,7 @@ var bsiL7=function(image){
 };
 var wetL7 = function(image){
   var wet= image.expression(
-        '(BLUE * 0.0315) + (GREEN * 0.2021) + (RED * 0.3102) + (NIR * 0.1594) + (SWIR1 * -0.6806) + (SWIR2 * -0.6109)', {
+        '10000 * ((BLUE * 0.0315) + (GREEN * 0.2021) + (RED * 0.3102) + (NIR * 0.1594) + (SWIR1 * -0.6806) + (SWIR2 * -0.6109))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -289,7 +398,7 @@ var wetL7 = function(image){
 };
 var brightL7 = function(image){
   var bright= image.expression(
-          '(BLUE * 0.2043) + (GREEN * 0.4158) + (RED * 0.5524) + (NIR * 0.5741) + (SWIR1 * 0.3124) + (SWIR2 * 0.2303)', {
+          '10000 * ((BLUE * 0.2043) + (GREEN * 0.4158) + (RED * 0.5524) + (NIR * 0.5741) + (SWIR1 * 0.3124) + (SWIR2 * 0.2303))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -301,7 +410,7 @@ var brightL7 = function(image){
 };
 var greenL7 = function(image){
   var green= image.expression(
-    '(BLUE * -0.1603) + (GREEN * -0.2819) + (RED * -0.4934) + (NIR * 0.7940) + (SWIR1 * -0.0002) + (SWIR2 * -0.1446)', {
+    '10000 * ((BLUE * -0.1603) + (GREEN * -0.2819) + (RED * -0.4934) + (NIR * 0.7940) + (SWIR1 * -0.0002) + (SWIR2 * -0.1446))', {
           'SWIR2': image.select('swir2'),
           'SWIR1': image.select('swir1'),
           'NIR': image.select('nir'),
@@ -578,49 +687,59 @@ var greenS2 = function(image){
     .map(greenS2)
     .select('S2_TOA_greeness');  
 
-//Merge all the collections
+//Merge all the collections (Landsat 5, 7, 8 e 9 - alinhado ao LandTrendrCustom.js)
   // var collection_ndbi = collectionL8_ndbi.merge(collectionL5_ndbi)
   //                     .merge(collectionL7_ndbi).merge(collectionS_ndbi);                       
-  // var collection_mndwi2 = collectionL8_mndwi2.merge(collectionL5_mndwi2)
+  // var collection_mndwi2 = collectionL9_mndwi2.merge(collectionL8_mndwi2).merge(collectionL5_mndwi2)
   //                     .merge(collectionL7_mndwi2).merge(collectionS_mndwi2); 
-  var collection_mndwi2 = collectionL8_mndwi2.merge(collectionL5_mndwi2)
+  var collection_mndwi2 = collectionL9_mndwi2.merge(collectionL8_mndwi2).merge(collectionL5_mndwi2)
                        .merge(collectionL7_mndwi2); 
-  // var collection_ndvi = collectionL8_ndvi.merge(collectionL5_ndvi)
+  // var collection_ndvi = collectionL9_ndvi.merge(collectionL8_ndvi).merge(collectionL5_ndvi)
   //                     .merge(collectionL7_ndvi).merge(collectionS_ndvi);  
-  var collection_ndvi = collectionL8_ndvi.merge(collectionL5_ndvi)
+  var collection_ndvi = collectionL9_ndvi.merge(collectionL8_ndvi).merge(collectionL5_ndvi)
                        .merge(collectionL7_ndvi);  
-  var collection_bsi = collectionL8_bsi.merge(collectionL5_bsi)
+  var collection_bsi = collectionL9_bsi.merge(collectionL8_bsi).merge(collectionL5_bsi)
                        .merge(collectionL7_bsi).merge(collectionS_bsi);
-  var collection_wet = collectionL8_wet.merge(collectionL5_wet).merge(collectionL4_wet)
+  var collection_wet = collectionL9_wet.merge(collectionL8_wet).merge(collectionL5_wet).merge(collectionL4_wet)
                        .merge(collectionL7_wet).merge(collectionS_wet);                       
-  var collection_bright = collectionL8_bright.merge(collectionL5_bright).merge(collectionL4_bright)
+  var collection_bright = collectionL9_bright.merge(collectionL8_bright).merge(collectionL5_bright).merge(collectionL4_bright)
                        .merge(collectionL7_bright).merge(collectionS_bright);                     
-  var collection_green = collectionL8_green.merge(collectionL5_green).merge(collectionL4_green)
+  var collection_green = collectionL9_green.merge(collectionL8_green).merge(collectionL5_green).merge(collectionL4_green)
                        .merge(collectionL7_green).merge(collectionS_green);                     
 
-////Filter Landsat collection for the specified area
+////Filter Landsat collection for the specified area (com escala radiométrica Collection 2 e Landsat 9)
+  var collection9 = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2')
+    .filterDate(start, end)
+    .filterBounds(locat)
+    .map(applyScaleFactorsLandsat)
+    .select(['SR_B2','SR_B3','SR_B4','SR_B5', 'SR_B6','SR_B7'],
+    ['blue','green','red','NIR','SWIR1','SWIR2']);
   var collection8 = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
     .filterDate(start, end)
     .filterBounds(locat)
+    .map(applyScaleFactorsLandsat)
     .select(['SR_B2','SR_B3','SR_B4','SR_B5', 'SR_B6','SR_B7'],
     ['blue','green','red','NIR','SWIR1','SWIR2']);
   var collection7 = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2')
     .filterDate(start, end)
     .filterBounds(locat)
+    .map(applyScaleFactorsLandsat)
     .select(['SR_B1','SR_B2','SR_B3','SR_B4','SR_B5','SR_B7'],
     ['blue','green','red','NIR','SWIR1','SWIR2']);
   var collection5 = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
     .filterDate(start, end)
     .filterBounds(locat)
+    .map(applyScaleFactorsLandsat)
     .select(['SR_B1','SR_B2','SR_B3','SR_B4','SR_B5','SR_B7'],
     ['blue','green','red','NIR','SWIR1','SWIR2']);
   var collection4 = ee.ImageCollection('LANDSAT/LT04/C02/T1_L2')
     .filterDate(start, end)
     .filterBounds(locat)
+    .map(applyScaleFactorsLandsat)
     .select(['SR_B1','SR_B2','SR_B3','SR_B4','SR_B5','SR_B7'],
     ['blue','green','red','NIR','SWIR1','SWIR2']);
 //Merge all the collections
-  var collection=collection8.merge(collection7).merge(collection5).merge(collection4)
+  var collection=collection9.merge(collection8).merge(collection7).merge(collection5).merge(collection4)
     .sort('CLOUD_COVER', true);
   
  //Get rain season imagery (rain) and dry season imgery (dry) collection
@@ -649,8 +768,8 @@ var greenS2 = function(image){
   var image5_rain = collection_rain.limit(2).sort('SENSING_TIME',true);
   var image5_dry = collection_dry.limit(2).sort('SENSING_TIME',true);
 
-//Set the band combination and color scheme
-  var vis2={bands: ["SWIR2", "NIR", "red"], min:0, max: 5000};
+//Set the band combination and color scheme (reflectância escalada em [0, 1])
+  var vis2={bands: ["SWIR2", "NIR", "red"], min:0, max: 0.5};
   var imageclear0_rain = ee.Image(image0_rain).visualize(vis2);
   var imageclear0_dry = ee.Image(image0_dry).visualize(vis2);
 
@@ -667,7 +786,7 @@ var greenS2 = function(image){
     value: 'NDVI/NDBI/MNDWI2/BSI/TC Time Series Inspector',
     style: {fontSize: '20px', fontWeight: 'bold'}
   }),
-  ui.Label('Click a location to see NDVI/NDBI/MNDWI2/BSI/TC time series from Landsat SR and Sentinel-2 TOA')
+  ui.Label('Click a location to see NDVI/MNDWI2 time series from Landsat C2 SR (L5/L7/L8/L9, 1984-2024)')
 ]);
   mapPanel.add(intro);
 
@@ -680,14 +799,14 @@ var greenS2 = function(image){
   var map1 = new ui.Map();
   var map2 = new ui.Map();
 
-//criando a paleta
-var Vis1 = {bands: ['red', 'green', 'blue'], gamma:1, max: 22198, min: 7598, opacity: 1};
-var Vis2 = {bands: ['red', 'green', 'blue'], gamma:1, max: 21405, min: 7442, opacity: 1};
+//criando a paleta (reflectância escalada em [0, 1])
+var Vis1 = {bands: ['red', 'green', 'blue'], gamma:1, max: 0.3, min: 0.0, opacity: 1};
+var Vis2 = {bands: ['red', 'green', 'blue'], gamma:1, max: 0.3, min: 0.0, opacity: 1};
 
 
-// criando a coleção para cada periodo:
+// criando a coleção para cada período (estiagem inicial vs. estiagem final de 2024):
 var collection1=collection.filterDate('1985-05-20','1985-09-20').sort('CLOUD_COVER', true);
-var collection2=collection.filterDate('2010-05-20','2010-09-20').sort('CLOUD_COVER', true);
+var collection2=collection.filterDate('2024-05-20','2024-09-20').sort('CLOUD_COVER', true);
 //var leastCloudyImage1 = collection1.sort('CLOUDY_PIXEL_PERCENTAGE').first();
 //var leastCloudyImage2 = collection2.sort('CLOUDY_PIXEL_PERCENTAGE').first();
 
@@ -700,7 +819,7 @@ var collection2=collection.filterDate('2010-05-20','2010-09-20').sort('CLOUD_COV
 var mndwi2Vis = {min: -1, max: 1, palette: ['red', 'white', 'blue']};
 // var mndwi2Vis = {min: -1, max: 1, gamma: 1};
 
-// Calculando o MNDWI2 para as imagens a serem exibidas
+// Calculando o MNDWI2 para as imagens a serem exibidas (já com escala radiométrica Collection 2 aplicada)
 var imgPeriodo1 = ee.Image(collection1.first());
 var imgPeriodo2 = ee.Image(collection2.first());
 
@@ -709,8 +828,8 @@ print('IMAGEM DO PRIMEIRO PERÍODO', imgPeriodo1);
 var imagemPeriodo3 = imgPeriodo2.normalizedDifference(['green', 'SWIR2']).rename('MNDWI2');
 print('IMAGEM DO SEGUNDO PERÍODO', imgPeriodo2);
 // Adicionando as camadas MNDWI2 aos mapas (ALTERADO)
-map1.addLayer(imagemPeriodo2, mndwi2Vis, 'MNDWI2 Período 2 (1985-1990)');
-map2.addLayer(imagemPeriodo3, mndwi2Vis, 'MNDWI2 Período 3 (2010-2015)');
+map1.addLayer(imagemPeriodo2, mndwi2Vis, 'MNDWI2 Estiagem 1985');
+map2.addLayer(imagemPeriodo3, mndwi2Vis, 'MNDWI2 Estiagem 2024');
 
 // Rótulos com o ID real das imagens exibidas em map1 e map2 (adicionados uma única vez via evaluate)
 var labelMap1 = ui.Label('Carregando...', {position: 'bottom-center'});
@@ -771,12 +890,12 @@ imgPeriodo2.id().evaluate(function(id, error) {
 //     legend: {position: 'right'},
 //   });
 
-// Make a chart from the ndbi time series.
+// Make a chart from the mndwi2 time series (faixa física completa [-1, 1] após correção radiométrica).
   var mndwi2Chart = ui.Chart.image.series(collection_mndwi2, point, ee.Reducer.mean(), kernalsize);
 // Customize the chart.
   mndwi2Chart.setOptions({
-    title: 'MNDWI2: time series',
-    vAxis: {title: 'MNDWI2',ticks:[-0.1,0,0.2,0.4,0.6,0.8,1]},
+    title: 'MNDWI2: time series (L5/L7/L8/L9 C2 SR)',
+    vAxis: {title: 'MNDWI2', ticks: [-1, -0.5, 0, 0.5, 1]},
     hAxis: {title: 'Date', format: 'MM-yy', gridlines: {count: 7}},
     series: {
       0: {
@@ -856,6 +975,12 @@ var bsiChart = ui.Chart.image.series(collection_bsi, point, ee.Reducer.mean(), k
         pointsVisible: true,
         pointSize: 2,
       },
+      3: {
+        color: 'orange',
+        lineWidth: 0,
+        pointsVisible: true,
+        pointSize: 2,
+      },
     },
     legend: {position: 'right'},
   });
@@ -881,6 +1006,12 @@ var bsiChart = ui.Chart.image.series(collection_bsi, point, ee.Reducer.mean(), k
       },
       2: {
         color: 'green',
+        lineWidth: 0,
+        pointsVisible: true,
+        pointSize: 2,
+      },
+      3: {
+        color: 'orange',
         lineWidth: 0,
         pointsVisible: true,
         pointSize: 2,
@@ -914,6 +1045,12 @@ var bsiChart = ui.Chart.image.series(collection_bsi, point, ee.Reducer.mean(), k
         pointsVisible: true,
         pointSize: 2,
       },
+      3: {
+        color: 'orange',
+        lineWidth: 0,
+        pointsVisible: true,
+        pointSize: 2,
+      },
     },
     legend: {position: 'right'},
   });
@@ -939,6 +1076,12 @@ var bsiChart = ui.Chart.image.series(collection_bsi, point, ee.Reducer.mean(), k
       },
       2: {
         color: 'green',
+        lineWidth: 0,
+        pointsVisible: true,
+        pointSize: 2,
+      },
+      3: {
+        color: 'orange',
         lineWidth: 0,
         pointsVisible: true,
         pointSize: 2,
