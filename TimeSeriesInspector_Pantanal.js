@@ -91,7 +91,7 @@ Map.addLayer(pontos_nao_mudou, {color: 'orange'}, 'Não Mudou', false);
           7. Implementação das rotinas de cálculo do índice hídrico MNDWI2 (Xu, 2006 adaptado com bandas Green e SWIR2)
              para coleções Landsat 8/9 (SR_B3 e SR_B7), Landsat 4/5/7 (B2 e B7) e Sentinel-2 TOA (B3 e B12).
           8. Customização dos painéis cartográficos comparativos para renderizar o MNDWI2 escalado com rampa de cores temática
-             (azul = água, branco = úmido, vermelho = seco) para períodos de contraste histórico (estiagem 1985 vs 2024),
+             (azul = água, branco = úmido, vermelho = seco) para períodos de contraste histórico (estiagem 1985 vs 2010),
              com rótulos reais das cenas exibidas obtidos via .evaluate().
           9. Incorporação do gráfico de perfil temporal do MNDWI2 ('mndwi2Chart', faixa [-1, 1]) no painel interativo de inspeção.
 */
@@ -362,17 +362,17 @@ var greenessL8 = function(image){
   .updateMask(cloud.not())//.updateMask(mask2)
 };
   var addNDVI= function(image){
-  var ndvi =image.normalizedDifference(['nir','red']).rename('L4_7_SR_NDVI');
+  var ndvi =image.normalizedDifference(['nir','red']).rename('L5_7_SR_NDVI');
   return image.addBands(ndvi);
 };
 
 // var addNDBI= function(image){
-//   var ndbi =image.normalizedDifference(['swir1','nir']).rename('L4_7_SR_NDBI');
+//   var ndbi =image.normalizedDifference(['swir1','nir']).rename('L5_7_SR_NDBI');
 //   return image.addBands(ndbi);
 // };
 // MNDWI2
 var addMNDWI2= function(image){
-  var mndwi2 =image.normalizedDifference(['green','swir2']).rename('L4_7_SR_MNDWI2');
+  var mndwi2 =image.normalizedDifference(['green','swir2']).rename('L5_7_SR_MNDWI2');
   return image.addBands(mndwi2);
 };
 
@@ -381,7 +381,7 @@ var bsiL7=function(image){
         .subtract(image.select('nir')).subtract(image.select('blue'))
         .divide(image.select('swir2').add(image.select('red'))
         .add(image.select('nir')).add(image.select('blue')))
-        .rename('L4_7_SR_bsi');
+        .rename('L5_7_SR_bsi');
         return image.addBands(bsi);
 };
 var wetL7 = function(image){
@@ -428,63 +428,63 @@ var greenL7 = function(image){
     .map(cloudMaskL457)
     .map(addNDVI)
     .map(bsiL7)
-    .select('L4_7_SR_NDVI');  
+    .select('L5_7_SR_NDVI');  
   var collectionL5_ndvi = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
     .filterDate(start, end)
    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addNDVI)
     .map(bsiL7)
-    .select('L4_7_SR_NDVI');    
+    .select('L5_7_SR_NDVI');    
   var collectionL4_ndvi = ee.ImageCollection('LANDSAT/LT04/C02/T1_L2')
     .filterDate(start, end)
    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addNDVI)
     .map(bsiL7)
-    .select('L4_7_SR_NDVI');    
+    .select('L5_7_SR_NDVI');    
   // var collectionL7_ndbi = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2')
   //   .filterDate(start, end)
   //   .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
   //   .map(cloudMaskL457)
   //   .map(addNDBI)
   //   .map(bsiL7)
-  //   .select('L4_7_SR_NDBI');
+  //   .select('L5_7_SR_NDBI');
      var collectionL7_mndwi2 = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2')
     .filterDate(start, end)
     .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addMNDWI2)
     .map(bsiL7)
-    .select('L4_7_SR_MNDWI2');
+    .select('L5_7_SR_MNDWI2');
   // var collectionL5_ndbi = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
   //   .filterDate(start, end)
   //   .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
   //   .map(cloudMaskL457)
   //   .map(addNDBI)
   //   .map(bsiL7)
-  //   .select('L4_7_SR_NDBI');  
+  //   .select('L5_7_SR_NDBI');  
     var collectionL5_mndwi2 = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
     .filterDate(start, end)
     .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addMNDWI2)
     .map(bsiL7)
-    .select('L4_7_SR_MNDWI2');  
+    .select('L5_7_SR_MNDWI2');  
   // var collectionL4_ndbi = ee.ImageCollection('LANDSAT/LT04/C02/T1_L2')
   //   .filterDate(start, end)
   //   .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
   //   .map(cloudMaskL457)
   //   .map(addNDBI)
   //   .map(bsiL7)
-  //   .select('L4_7_SR_NDBI');    
+  //   .select('L5_7_SR_NDBI');    
     var collectionL4_mndwi2 = ee.ImageCollection('LANDSAT/LT04/C02/T1_L2')
     .filterDate(start, end)
     .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addMNDWI2)
     .map(bsiL7)
-    .select('L4_7_SR_MNDWI2');    
+    .select('L5_7_SR_MNDWI2');    
   
   var collectionL7_bsi = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2')
     .filterDate(start, end)
@@ -492,14 +492,14 @@ var greenL7 = function(image){
     .map(cloudMaskL457)
     .map(addNDVI)
     .map(bsiL7)
-    .select('L4_7_SR_bsi');   
+    .select('L5_7_SR_bsi');   
   var collectionL5_bsi = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
     .filterDate(start, end)
    .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
     .map(cloudMaskL457)
     .map(addNDVI)
     .map(bsiL7)
-    .select('L4_7_SR_bsi');
+    .select('L5_7_SR_bsi');
   var collectionL7_wet = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2')
     .filterDate(start, end)
     .filter(ee.Filter.calendarRange(startmonth,endmonth,'month'))
@@ -804,9 +804,9 @@ var Vis1 = {bands: ['red', 'green', 'blue'], gamma:1, max: 0.3, min: 0.0, opacit
 var Vis2 = {bands: ['red', 'green', 'blue'], gamma:1, max: 0.3, min: 0.0, opacity: 1};
 
 
-// criando a coleção para cada período (estiagem inicial vs. estiagem final de 2024):
+// criando a coleção para cada período (estiagem 1985 vs. estiagem 2010):
 var collection1=collection.filterDate('1985-05-20','1985-09-20').sort('CLOUD_COVER', true);
-var collection2=collection.filterDate('2024-05-20','2024-09-20').sort('CLOUD_COVER', true);
+var collection2=collection.filterDate('2010-05-20','2010-09-20').sort('CLOUD_COVER', true);
 //var leastCloudyImage1 = collection1.sort('CLOUDY_PIXEL_PERCENTAGE').first();
 //var leastCloudyImage2 = collection2.sort('CLOUDY_PIXEL_PERCENTAGE').first();
 
@@ -829,7 +829,7 @@ var imagemPeriodo3 = imgPeriodo2.normalizedDifference(['green', 'SWIR2']).rename
 print('IMAGEM DO SEGUNDO PERÍODO', imgPeriodo2);
 // Adicionando as camadas MNDWI2 aos mapas (ALTERADO)
 map1.addLayer(imagemPeriodo2, mndwi2Vis, 'MNDWI2 Estiagem 1985');
-map2.addLayer(imagemPeriodo3, mndwi2Vis, 'MNDWI2 Estiagem 2024');
+map2.addLayer(imagemPeriodo3, mndwi2Vis, 'MNDWI2 Estiagem 2010');
 
 // Rótulos com o ID real das imagens exibidas em map1 e map2 (adicionados uma única vez via evaluate)
 var labelMap1 = ui.Label('Carregando...', {position: 'bottom-center'});
@@ -924,7 +924,7 @@ imgPeriodo2.id().evaluate(function(id, error) {
   var ndviChart = ui.Chart.image.series(collection_ndvi, point, ee.Reducer.mean(), kernalsize);
 // Customize the chart.
   ndviChart.setOptions({
-    title: 'NDVI: time series',
+    title: 'NDVI: time series (L5/L7/L8/L9 C2 SR)',
     vAxis: {title: 'NDVI',ticks:[-0.1,0,0.2,0.4,0.6,0.8,1]},
     hAxis: {title: 'Date', format: 'MM-yy', gridlines: {count: 7}},
     series: {
